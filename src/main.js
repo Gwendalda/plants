@@ -1,163 +1,156 @@
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { params } from './params.js';
+import { createGenome } from './sim/genome.js';
+import { Simulation } from './sim/simulation.js';
+import { View, TYPE_COLORS, TYPE_NAMES } from './view.js';
 import { createUI } from './ui.js';
 
 const canvas = document.getElementById('scene');
 const viewport = document.getElementById('viewport');
-const backendLabel = document.getElementById('backend');
-const fpsLabel = document.getElementById('fps');
+const statsEl = document.getElementById('stats');
+const legendEl = document.getElementById('legend');
+const statusEl = document.getElementById('status');
 
 // --- Renderer -------------------------------------------------------------
-// WebGPURenderer uses WebGPU when the browser supports it and falls back to
-// WebGL 2 otherwise, so the same code runs everywhere.
+// WebGPU where the browser has it, WebGL 2 otherwise.
 const renderer = new THREE.WebGPURenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 await renderer.init();
-backendLabel.textContent = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2 (fallback)';
-
-// --- Scene ----------------------------------------------------------------
-const scene = new THREE.Scene();
-scene.background = new THREE.Color();
-
-const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 200);
-const CAMERA_HOME = new THREE.Vector3(3.5, 2.5, 4.5);
-const TARGET_HOME = new THREE.Vector3(0, 0.8, 0);
-camera.position.copy(CAMERA_HOME);
-
-const controls = new OrbitControls(camera, canvas);
-controls.target.copy(TARGET_HOME);
-controls.enableDamping = true;
-controls.maxPolarAngle = Math.PI / 2 - 0.02; // stay above the ground
-controls.minDistance = 0.3;
-controls.maxDistance = 60;
-
-// --- Lights ---------------------------------------------------------------
-const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
-scene.add(hemi);
-
-const sun = new THREE.DirectionalLight(0xfff4e0, 1);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 60;
-sun.shadow.camera.left = sun.shadow.camera.bottom = -8;
-sun.shadow.camera.right = sun.shadow.camera.top = 8;
-sun.shadow.bias = -0.0005;
-scene.add(sun, sun.target);
-
-// --- Ground and helpers ---------------------------------------------------
-const ground = new THREE.Mesh(
-  new THREE.CircleGeometry(20, 64).rotateX(-Math.PI / 2),
-  new THREE.MeshStandardMaterial({ roughness: 1 }),
-);
-ground.receiveShadow = true;
-scene.add(ground);
-
-const grid = new THREE.GridHelper(20, 20, 0xffffff, 0xffffff);
-grid.material.transparent = true;
-grid.material.opacity = 0.12;
-grid.position.y = 0.002;
-scene.add(grid);
-
-const axes = new THREE.AxesHelper(1);
-axes.position.y = 0.004;
-scene.add(axes);
-
-// --- Placeholder plant ----------------------------------------------------
-// A plain stem standing in for the real plant system. Unit-sized geometry,
-// scaled from params so the sliders have something to drive.
-const stem = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.6, 1, 1, 12).translate(0, 0.5, 0),
-  new THREE.MeshStandardMaterial({ roughness: 0.8 }),
-);
-stem.castShadow = true;
-stem.receiveShadow = true;
-scene.add(stem);
-
-// --- Params -> scene ------------------------------------------------------
-function applyParams() {
-  const { plant, environment: env, view } = params;
-
-  stem.scale.set(plant.thickness, plant.height, plant.thickness);
-  stem.material.color.set(plant.color);
-
-  const az = THREE.MathUtils.degToRad(env.sunAzimuth);
-  const el = THREE.MathUtils.degToRad(env.sunElevation);
-  sun.position.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).multiplyScalar(25);
-  sun.intensity = env.sunIntensity;
-  sun.castShadow = view.shadows;
-
-  hemi.intensity = env.ambientIntensity;
-  hemi.color.set(env.skyColor);
-  hemi.groundColor.set(env.groundColor);
-  scene.background.set(env.skyColor);
-  ground.material.color.set(env.groundColor);
-
-  grid.visible = view.grid;
-  axes.visible = view.axes;
-  controls.autoRotate = view.autoRotate;
-}
+const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL 2';
 
 // --- Simulation -----------------------------------------------------------
-// `time` is simulation time in seconds; it only advances while running and
-// is scaled by the speed slider. The plant system will hook in here.
-const sim = { time: 0 };
+const genome = createGenome();
+const sim = new Simulation(params, genome);
 
-function resetSimulation() {
-  sim.time = 0;
-}
+// --- Scene: a flat, side-on cut through the plant and the soil ------------
+const scene = new THREE.Scene();
+const VIEW_HEIGHT = 34;
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
+camera.position.set(0, 3, 10);
 
-function stepSimulation(dt) {
-  sim.time += dt;
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 3, 0);
+controls.enableRotate = false;
+controls.zoomToCursor = true;
+controls.screenSpacePanning = true;
+controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+controls.touches.ONE = THREE.TOUCH.PAN;
+controls.minZoom = 0.4;
+controls.maxZoom = 40;
+
+const view = new View(scene, sim);
+
+function frame() {
+  const s = sim.plant.stats;
+  const top = Math.max(4, s.height + 2);
+  const bottom = -Math.max(5, s.depth + 2);
+  camera.zoom = Math.min(6, VIEW_HEIGHT / (top - bottom));
+  camera.position.set(0, (top + bottom) / 2, 10);
+  controls.target.set(0, (top + bottom) / 2, 0);
+  camera.updateProjectionMatrix();
 }
+frame();
 
 // --- UI -------------------------------------------------------------------
-createUI(params, {
-  container: document.getElementById('controls'),
-  onChange: applyParams,
-  actions: {
-    reset: resetSimulation,
-    resetCamera() {
-      camera.position.copy(CAMERA_HOME);
-      controls.target.copy(TARGET_HOME);
+let gui;
+function buildUI() {
+  gui?.destroy();
+  gui = createUI(params, genome, {
+    container: document.getElementById('controls'),
+    actions: {
+      replant() {
+        sim.reset();
+        frame();
+      },
+      water: () => sim.soil.addWater(1000),
+      fertilise: () => sim.soil.addMinerals(600),
+      frame,
+      resetGenome() {
+        const fresh = createGenome();
+        for (const key of Object.keys(genome)) genome[key] = fresh[key];
+        buildUI();
+      },
     },
-  },
-});
-applyParams();
+  });
+}
+buildUI();
+
+legendEl.innerHTML = TYPE_NAMES.map((name, i) => `<span><i style="background:${TYPE_COLORS[i]}"></i>${name}</span>`).join('');
+
+function updateStats() {
+  const s = sim.plant.stats;
+  const hour = sim.hour % 24;
+  statsEl.innerHTML = [
+    ['Day', `${Math.floor(sim.day) + 1}, ${String(hour).padStart(2, '0')}:00`],
+    ['Cells', `${s.alive} living / ${s.cells}`],
+    ['Fronds', s.fronds],
+    ['Pinnae', s.pinnae],
+    ['Pinnules', s.pinnules],
+    ['Root tips', s.roots],
+    ['Height', s.height.toFixed(1)],
+    ['Root depth', s.depth.toFixed(1)],
+    ['Sugar', s.sugar.toFixed(1)],
+    ['Water status', `${Math.round(s.turgor * 100)}%`],
+    ['Infected cells', s.infected],
+  ]
+    .map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`)
+    .join('');
+  legendEl.style.display = params.view.colorBy === 'Cell type' ? '' : 'none';
+  statusEl.textContent = sim.plant.dead ? 'The plant has died — press Replant' : '';
+}
 
 // --- Resize ---------------------------------------------------------------
 function resize() {
   const { clientWidth: w, clientHeight: h } = viewport;
   if (w === 0 || h === 0) return;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h;
+  const halfH = VIEW_HEIGHT / 2;
+  camera.top = halfH;
+  camera.bottom = -halfH;
+  camera.left = (-halfH * w) / h;
+  camera.right = (halfH * w) / h;
   camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(viewport);
 resize();
 
 // --- Loop -----------------------------------------------------------------
+const STEPS_PER_SECOND = 12; // at speed 1: one simulated day every two seconds
 const clock = new THREE.Clock();
+let debt = 0;
 let frames = 0;
 let fpsTimer = 0;
+let fps = 0;
 
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
 
-  if (params.simulation.running) stepSimulation(dt * params.simulation.speed);
+  if (params.simulation.running && !sim.plant.dead) {
+    debt = Math.min(debt + dt * STEPS_PER_SECOND * params.simulation.speed, 200);
+    const start = performance.now();
+    // Run as many hours as are owed, but never stall a frame for it.
+    while (debt >= 1 && performance.now() - start < 12) {
+      sim.step();
+      debt -= 1;
+    }
+  }
 
   controls.update();
+  view.update(sim, params.view, dt, params.simulation.running && params.simulation.speed <= 4);
   renderer.render(scene, camera);
 
   frames++;
   fpsTimer += dt;
-  if (fpsTimer >= 0.5) {
-    fpsLabel.textContent = `${Math.round(frames / fpsTimer)} fps · t=${sim.time.toFixed(1)}s`;
+  if (fpsTimer >= 0.25) {
+    fps = Math.round(frames / fpsTimer);
     frames = 0;
     fpsTimer = 0;
+    updateStats();
+    document.getElementById('backend').textContent = `${backend} · ${fps} fps`;
   }
 });
+
+// Handy for poking at the simulation from the browser console.
+window.sim = sim;
+window.frame = frame;

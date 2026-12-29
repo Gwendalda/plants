@@ -1,30 +1,29 @@
-// Single source of truth for every tweakable value.
-// The UI (src/ui.js) edits this object; the scene and, later, the plant
-// simulation read from it. Add new values here, then expose them in ui.js.
+// Everything about the world the plant lives in, and how it is displayed.
+// The plant's own instructions live in src/sim/genome.js.
 export const params = {
   simulation: {
     running: true,
-    speed: 1,
+    speed: 1, // 1 = one simulated day every two seconds
     seed: 1,
   },
-  plant: {
-    // Placeholders for the plant system.
-    height: 1.5,
-    thickness: 0.06,
-    color: '#5a8f4a',
-  },
   environment: {
-    sunAzimuth: 135, // degrees, around the vertical axis
-    sunElevation: 50, // degrees above the horizon
-    sunIntensity: 3,
-    ambientIntensity: 0.6,
-    skyColor: '#a9c9e6',
-    groundColor: '#4a4034',
+    dayLength: 14, // hours of light per day
+    sunlight: 1,
+    temperature: 26, // °C
+    watering: 280, // water particles added to the soil surface per day
+    wind: 0.3,
+    pathogens: 0.3, // how often fungal spores land on the plant
+    moisture: 0.6, // starting soil moisture (applies on replant)
+    minerals: 2600, // starting mineral particles (applies on replant)
   },
   view: {
-    grid: true,
-    axes: false,
-    shadows: true,
-    autoRotate: false,
+    colorBy: 'Natural',
+    soilOpacity: 0.7,
+    smooth: true, // join neighbouring cells into continuous tissue
+    daylight: true, // show the sun and the sky brightening and darkening
+    water: true,
+    minerals: true,
+    photons: true,
+    cellWalls: true,
   },
 };

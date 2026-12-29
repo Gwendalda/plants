@@ -10,19 +10,25 @@
     <div id="app">
       <main id="viewport">
         <canvas id="scene"></canvas>
-        <div id="hud">
-          <span id="backend">…</span>
-          <span id="fps"></span>
-        </div>
+        <div id="stats"></div>
+        <div id="hud"><span id="backend">…</span></div>
       </main>
       <aside id="sidebar">
         <header>
           <h1>Plants</h1>
-          <p>Simulation controls</p>
+          <p>Grown from L-systems · <a href="/vines.html">vines</a> · <a href="/leaf.html">drying leaf</a> · <a href="/cells.html">cells</a></p>
         </header>
         <div id="controls"></div>
+        <section id="grammar">
+          <div class="bar">
+            <span>Grammar</span>
+            <button id="apply" title="Ctrl+Enter">Apply</button>
+          </div>
+          <textarea id="source" spellcheck="false"></textarea>
+          <div id="error"></div>
+        </section>
       </aside>
     </div>
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/lsys/main.js"></script>
   </body>
 </html>
